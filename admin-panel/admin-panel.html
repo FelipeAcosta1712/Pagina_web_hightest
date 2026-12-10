@@ -1021,91 +1021,66 @@
                     <strong>Cómo se registran los datos:</strong> un <strong>Login</strong> es cada vez que el cliente ingresa con correo y contraseña (exitoso o fallido). Una <strong>Visita</strong> es cada entrada al portal con la sesión ya guardada (se cuenta máximo una vez cada 30 minutos por cliente, para no duplicar al refrescar la página).
                 </div>
             </div>
-            <div id="view-productos" class="admin-view">
-                <div class="cot-header">
-                    <h1 class="cot-header__title">Listado de Precios</h1>
-                    <p class="cot-header__subtitle">Gestión de precios de ensayos y servicios del laboratorio</p>
-                </div>
-
-                <!-- Filtros y acciones -->
-                <div style="padding: 0 24px 16px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
-                    <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; max-width: 350px; color: #94a3b8; flex: 1;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="text" placeholder="Buscar ensayo, categoría..." style="border: none; outline: none; font-size: 13px; flex: 1; background: transparent;">
+                <div id="view-productos" class="admin-view">
+                    <div class="cot-header">
+                        <h1 class="cot-header__title">Listado de Precios</h1>
+                        <p class="cot-header__subtitle">Gestión de tarifas de ensayos y servicios del laboratorio</p>
                     </div>
-                    <select style="padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px; background: #fff; color: #475569;">
-                        <option>Todas las categorías</option>
-                        <option>Ensayos Eléctricos</option>
-                        <option>Ensayos Mecánicos</option>
-                        <option>Ensayos Hidráulicos</option>
-                        <option>Servicios Adicionales</option>
-                    </select>
-                    <button style="padding: 8px 16px; background: #2563eb; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        Nuevo Ensayo
-                    </button>
-                </div>
 
-                <!-- Tabla de precios -->
-                <div style="padding: 0 24px;">
-                    <div style="background: #fff; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden;">
-                        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-                            <thead>
-                                <tr style="background: #f8fafc;">
-                                    <th style="padding: 12px 16px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Código</th>
-                                    <th style="padding: 12px 16px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Ensayo / Servicio</th>
-                                    <th style="padding: 12px 16px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Categoría</th>
-                                    <th style="padding: 12px 16px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Norma</th>
-                                    <th style="padding: 12px 16px; text-align: right; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Precio Unitario</th>
-                                    <th style="padding: 12px 16px; text-align: center; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Estado</th>
-                                    <th style="padding: 12px 16px; text-align: center; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb;">Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody id="productosTableBody">
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 12px 16px; font-family: 'SF Mono', monospace; font-weight: 600; color: #1e293b;">ENS-001</td>
-                                    <td style="padding: 12px 16px; color: #334155;">Ensayo de tensión y tracción</td>
-                                    <td style="padding: 12px 16px;"><span style="background: #dbeafe; color: #1e40af; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;">Eléctrico</span></td>
-                                    <td style="padding: 12px 16px; color: #64748b;">IEC 60227</td>
-                                    <td style="padding: 12px 16px; text-align: right; font-weight: 600; color: #16a34a;">$150.000</td>
-                                    <td style="padding: 12px 16px; text-align: center;"><span style="background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600;">Activo</span></td>
-                                    <td style="padding: 12px 16px; text-align: center;">
-                                        <button style="background: none; border: none; cursor: pointer; color: #64748b; padding: 4px;" title="Editar">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                        </button>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 12px 16px; font-family: 'SF Mono', monospace; font-weight: 600; color: #1e293b;">ENS-002</td>
-                                    <td style="padding: 12px 16px; color: #334155;">Ensayo de resistencia mecánica</td>
-                                    <td style="padding: 12px 16px;"><span style="background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;">Mecánico</span></td>
-                                    <td style="padding: 12px 16px; color: #64748b;">ASTM A370</td>
-                                    <td style="padding: 12px 16px; text-align: right; font-weight: 600; color: #16a34a;">$200.000</td>
-                                    <td style="padding: 12px 16px; text-align: center;"><span style="background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600;">Activo</span></td>
-                                    <td style="padding: 12px 16px; text-align: center;">
-                                        <button style="background: none; border: none; cursor: pointer; color: #64748b; padding: 4px;" title="Editar">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                        </button>
-                                    </td>
-                                </tr>
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 12px 16px; font-family: 'SF Mono', monospace; font-weight: 600; color: #1e293b;">ENS-003</td>
-                                    <td style="padding: 12px 16px; color: #334155;">Ensayo hidrostático</td>
-                                    <td style="padding: 12px 16px;"><span style="background: #e0e7ff; color: #4338ca; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;">Hidráulico</span></td>
-                                    <td style="padding: 12px 16px; color: #64748b;">ISO 19893</td>
-                                    <td style="padding: 12px 16px; text-align: right; font-weight: 600; color: #16a34a;">$180.000</td>
-                                    <td style="padding: 12px 16px; text-align: center;"><span style="background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600;">Activo</span></td>
-                                    <td style="padding: 12px 16px; text-align: center;">
-                                        <button style="background: none; border: none; cursor: pointer; color: #64748b; padding: 4px;" title="Editar">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                        </button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                    <!-- Banner modo demostración -->
+                    <div id="tarifasDemoBanner" style="display:none;margin:0 24px 16px;padding:10px 16px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;font-size:12px;color:#92400e;line-height:1.5;">
+                        <strong>Modo demostración:</strong> se muestran tarifas de ejemplo. Al conectar el backend, esta vista usará la tabla <strong>tarifas_ensayos</strong> con datos reales.
+                    </div>
+
+                    <!-- Filtros y acciones -->
+                    <div style="padding: 0 24px 16px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center;">
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; max-width: 350px; color: #94a3b8; flex: 1;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input type="text" id="tarifaSearchInput" placeholder="Buscar producto, ensayo..." style="border: none; outline: none; font-size: 13px; flex: 1; background: transparent;">
+                        </div>
+                        <select id="tarifaVigenciaFilter" style="padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px; background: #fff; color: #475569;">
+                            <option value="vigentes">Vigentes</option>
+                            <option value="todas">Todas</option>
+                        </select>
+                        <span id="tarifasCount" style="font-size: 12px; color: #64748b;"></span>
+                        <button id="btnNuevaTarifa" style="padding: 8px 16px; background: #2563eb; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; margin-left: auto;">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            Nueva Tarifa
+                        </button>
+                    </div>
+
+                    <!-- Filtros rápidos por cliente -->
+                    <div id="tarifaClientFilters" style="padding: 0 24px 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;"></div>
+
+                    <!-- Tabla de tarifas -->
+                    <div style="padding: 0 24px 32px;">
+                        <div style="background: #fff; border-radius: 12px; border: 1px solid #e5e7eb; overflow-x: auto;">
+                            <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px;">
+                                <colgroup>
+                                    <col style="width: 21%;">
+                                    <col style="width: 23%;">
+                                    <col style="width: 12%;">
+                                    <col style="width: 19%;">
+                                    <col style="width: 12%;">
+                                    <col style="width: 9%;">
+                                    <col style="width: 14%;">
+                                </colgroup>
+                                <thead>
+                                    <tr style="background: #f8fafc;">
+                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Producto</th>
+                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Ensayo</th>
+                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Tipo / Cliente</th>
+                                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Norma</th>
+                                        <th style="padding: 10px 12px; text-align: right; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Precio</th>
+                                        <th style="padding: 10px 12px; text-align: center; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Estado</th>
+                                        <th style="padding: 10px 6px; text-align: center; font-weight: 600; color: #475569; border-bottom: 1px solid #e5e7eb; white-space: nowrap;">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tarifasTableBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
-            </div>
             <div id="view-seguimiento-comercial" class="admin-view"></div>
             <div id="view-formatos" class="admin-view">
                 <div class="fmt-header">
@@ -3067,6 +3042,59 @@
             <div class="modal__actions">
                 <button type="button" class="btn btn--secondary" id="cancelClientModalBtn">Cancelar</button>
                 <button type="button" class="btn btn--primary" id="saveClientModalBtn">Guardar Cliente</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="tarifaModal" aria-hidden="true">
+        <div class="modal__content certificate-modal__content" role="dialog" aria-modal="true" aria-labelledby="tarifaModalTitle">
+            <div class="modal__header">
+                <h3 id="tarifaModalTitle">Nueva Tarifa</h3>
+                <button type="button" class="modal__close" id="closeTarifaModal" aria-label="Cerrar">✕</button>
+            </div>
+            <form class="modal__body certificate-modal__form" id="tarifaForm">
+                <input type="hidden" id="tarifaEditId">
+                <div class="form-group">
+                    <label for="tarifaProducto">Producto *</label>
+                    <input type="text" id="tarifaProducto" class="control__input" placeholder="Ej: Cable NYY 2x4 AWG" required>
+                </div>
+                <div class="form-group">
+                    <label for="tarifaEnsayo">Ensayo *</label>
+                    <input type="text" id="tarifaEnsayo" class="control__input" placeholder="Ej: Ensayo de tensión y tracción" required>
+                </div>
+                <div class="form-group">
+                    <label for="tarifaNorma">Documento normativo</label>
+                    <input type="text" id="tarifaNorma" class="control__input" placeholder="Ej: IEC 60227, ASTM A370, RETIE">
+                </div>
+                <div class="form-group">
+                    <label for="tarifaTipo">Tipo de tarifa *</label>
+                    <select id="tarifaTipo" class="control__input" required>
+                        <option value="base">Base (laboratorio)</option>
+                        <option value="cliente">Por cliente</option>
+                    </select>
+                </div>
+                <div class="form-group" id="tarifaClienteGroup" style="display:none;">
+                    <label for="tarifaCliente">Cliente *</label>
+                    <select id="tarifaCliente" class="control__input">
+                        <option value="">Cargando clientes...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tarifaPrecio">Precio fijo (COP) *</label>
+                    <input type="number" id="tarifaPrecio" class="control__input" min="0" step="1000" placeholder="Ej: 150000" required>
+                </div>
+                <div class="form-group">
+                    <label for="tarifaFechaInicio">Vigencia desde *</label>
+                    <input type="date" id="tarifaFechaInicio" class="control__input" required>
+                </div>
+                <div class="form-group">
+                    <label for="tarifaFechaFin">Vigencia hasta</label>
+                    <input type="date" id="tarifaFechaFin" class="control__input">
+                </div>
+            </form>
+            <div class="modal__actions">
+                <button type="button" class="btn btn--secondary" id="cancelTarifaModalBtn">Cancelar</button>
+                <button type="button" class="btn btn--primary" id="saveTarifaModalBtn">Guardar Tarifa</button>
             </div>
         </div>
     </div>
@@ -9010,6 +9038,9 @@
             }
             if (section === 'accesos-clientes') {
                 cargarAccesosCliente();
+            }
+            if (section === 'productos' && window.TarifasModule) {
+                window.TarifasModule.init();
             }
 
             // Cerrar sidebar en móvil

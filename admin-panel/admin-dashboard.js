@@ -1258,3 +1258,526 @@ document.addEventListener('DOMContentLoaded', () => {
         DashboardModule.init();
     }
 });
+
+/* ============================================
+   TARIFAS MODULE - Listado de Precios
+   Gestión de tarifas_ensayos (base y por cliente)
+   ============================================ */
+
+const TarifasModule = {
+    tarifas: [],
+    clientes: [],
+    filters: { q: '', cliente: 'general', vigencia: 'vigentes' },
+    demoMode: false,
+    _initialized: false,
+    _searchTimer: null,
+
+    demoData: [
+        { id: 'demo-1', tipo_tarifa: 'base', cliente_id: null, cliente_nombre: null, ensayo: 'Ensayo de tensión y tracción', producto: 'Cable NYY 2x4 AWG', documento_normativo: 'IEC 60227', tipo_precio: 'fijo', precio_fijo: 150000, vigente: true, fecha_inicio: '2026-01-01', fecha_fin: null },
+        { id: 'demo-2', tipo_tarifa: 'base', cliente_id: null, cliente_nombre: null, ensayo: 'Ensayo de resistencia mecánica', producto: 'Varilla corrugada grado 60', documento_normativo: 'ASTM A370', tipo_precio: 'fijo', precio_fijo: 200000, vigente: true, fecha_inicio: '2026-01-01', fecha_fin: null },
+        { id: 'demo-3', tipo_tarifa: 'base', cliente_id: null, cliente_nombre: null, ensayo: 'Ensayo hidrostático', producto: 'Extintor PQS 20 lb', documento_normativo: 'ISO 19893', tipo_precio: 'fijo', precio_fijo: 180000, vigente: true, fecha_inicio: '2026-01-01', fecha_fin: null },
+        { id: 'demo-4', tipo_tarifa: 'base', cliente_id: null, cliente_nombre: null, ensayo: 'Ensayo de aislamiento eléctrico', producto: 'Tablero de control 220V', documento_normativo: 'RETIE', tipo_precio: 'fijo', precio_fijo: 250000, vigente: true, fecha_inicio: '2026-01-01', fecha_fin: '2026-12-31' },
+        { id: 'demo-5', tipo_tarifa: 'cliente', cliente_id: 'demo-c1', cliente_nombre: 'TECNOQUIM SA', ensayo: 'Ensayo hidrostático', producto: 'Extintor PQS 20 lb', documento_normativo: 'ISO 19893', tipo_precio: 'fijo', precio_fijo: 160000, vigente: true, fecha_inicio: '2026-02-01', fecha_fin: null },
+        { id: 'demo-6', tipo_tarifa: 'base', cliente_id: null, cliente_nombre: null, ensayo: 'Ensayo de dureza', producto: 'Disco de freno industrial', documento_normativo: 'ASTM E10', tipo_precio: 'fijo', precio_fijo: 120000, vigente: false, fecha_inicio: '2025-01-01', fecha_fin: '2025-12-31' }
+    ],
+
+    demoClientes: [
+        { id: 'demo-c1', nombre_empresa: 'TECNOQUIM SA' },
+        { id: 'demo-c2', nombre_empresa: 'INDUSTRIAS EL SOL LTDA' }
+    ],
+
+    async init() {
+        if (!this._initialized) {
+            this.bindEvents();
+            this._initialized = true;
+        }
+        await this.load();
+    },
+
+    bindEvents() {
+        const searchInput = document.getElementById('tarifaSearchInput');
+        const vigenciaFilter = document.getElementById('tarifaVigenciaFilter');
+        const btnNueva = document.getElementById('btnNuevaTarifa');
+
+        if (searchInput) {
+            searchInput.addEventListener('input', () => {
+                clearTimeout(this._searchTimer);
+                this._searchTimer = setTimeout(() => {
+                    this.filters.q = searchInput.value.trim().toLowerCase();
+                    this.render();
+                }, 250);
+            });
+        }
+        if (vigenciaFilter) {
+            vigenciaFilter.addEventListener('change', () => {
+                this.filters.vigencia = vigenciaFilter.value;
+                this.render();
+            });
+        }
+        if (btnNueva) btnNueva.onclick = () => this.openModal(null);
+
+        // Filtros rápidos por cliente (chips)
+        const clientFilters = document.getElementById('tarifaClientFilters');
+        if (clientFilters) {
+            clientFilters.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-cliente]');
+                if (!btn) return;
+                this.filters.cliente = btn.dataset.cliente;
+                this.populateClientFilters();
+                this.render();
+            });
+        }
+
+        // Modal: abrir/cerrar
+        const modal = document.getElementById('tarifaModal');
+        const closeBtn = document.getElementById('closeTarifaModal');
+        const cancelBtn = document.getElementById('cancelTarifaModalBtn');
+        const saveBtn = document.getElementById('saveTarifaModalBtn');
+        if (closeBtn) closeBtn.onclick = () => this.closeModal();
+        if (cancelBtn) cancelBtn.onclick = () => this.closeModal();
+        if (saveBtn) saveBtn.onclick = (e) => { e.preventDefault(); this.save(); };
+        if (modal) {
+            modal.onclick = (e) => { if (e.target === modal) this.closeModal(); };
+        }
+
+        // Tipo de tarifa: mostrar/ocultar selector de cliente
+        const tipoSelect = document.getElementById('tarifaTipo');
+        if (tipoSelect) {
+            tipoSelect.addEventListener('change', () => this.toggleClienteGroup());
+        }
+    },
+
+    async load() {
+        this.renderLoading();
+        try {
+            const data = typeof fetchFromDatabase === 'function'
+                ? await fetchFromDatabase('get_tarifas', { session_token: this.getSessionToken() })
+                : null;
+
+            if (data && data.ok && Array.isArray(data.tarifas)) {
+                this.tarifas = data.tarifas;
+                this.clientes = Array.isArray(data.clientes) ? data.clientes : [];
+                this.demoMode = false;
+                this.populateClientFilters();
+                this.render();
+            } else {
+                // El backend respondió pero sin datos esperados: modo demostración
+                this.activateDemoMode();
+                this.populateClientFilters();
+                this.render();
+            }
+        } catch (err) {
+            const status = err && err.status;
+            if (status === 403) {
+                // Sesión administrativa inválida o vencida: no ocultar con demo
+                this.demoMode = false;
+                this.renderSesionError();
+            } else {
+                // 400 = acción aún no desplegada; error de red = sin backend local
+                console.warn('TarifasModule: backend no disponible, usando datos de demostración', err);
+                this.activateDemoMode();
+                this.render();
+            }
+        }
+    },
+
+    renderSesionError() {
+        const tbody = document.getElementById('tarifasTableBody');
+        const countEl = document.getElementById('tarifasCount');
+        const demoBanner = document.getElementById('tarifasDemoBanner');
+        if (demoBanner) demoBanner.style.display = 'none';
+        if (countEl) countEl.textContent = '';
+        if (!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="7" style="padding:40px 24px;text-align:center;">' +
+            '<div style="color:#dc2626;font-weight:600;font-size:13px;margin-bottom:6px;">No autorizado (sesión administrativa inválida o vencida)</div>' +
+            '<div style="color:#64748b;font-size:12px;">Cierra sesión y vuelve a iniciar sesión en el panel para gestionar las tarifas.</div>' +
+            '</td></tr>';
+    },
+
+    // Token de sesión administrativa (localStorage hightest_user);
+    // las acciones de tarifas exigen sesión válida en el backend.
+    getSessionToken() {
+        try {
+            const guardado = JSON.parse(localStorage.getItem('hightest_user') || '{}');
+            return guardado.session_token || guardado.sessionToken || '';
+        } catch (e) {
+            return '';
+        }
+    },
+
+    activateDemoMode() {
+        this.demoMode = true;
+        this.tarifas = JSON.parse(JSON.stringify(this.demoData));
+        this.clientes = this.demoClientes.slice();
+    },
+
+    // Filtros rápidos por cliente: chip "Generales" (sin cliente), un chip
+    // por cada cliente con tarifas, y "Todas". Por defecto se muestran solo
+    // las tarifas generales.
+    populateClientFilters() {
+        const container = document.getElementById('tarifaClientFilters');
+        if (!container) return;
+
+        // Clientes presentes en las tarifas cargadas
+        const mapClientes = new Map();
+        this.tarifas.forEach((t) => {
+            if (t.cliente_id) mapClientes.set(t.cliente_id, t.cliente_nombre || '');
+        });
+        (this.clientes || []).forEach((c) => {
+            if (mapClientes.has(c.id) && !mapClientes.get(c.id)) {
+                mapClientes.set(c.id, c.nombre_empresa || c.nombre || c.id);
+            }
+        });
+
+        const idsChips = ['general', ...mapClientes.keys(), 'todas'];
+        if (!idsChips.includes(this.filters.cliente)) this.filters.cliente = 'general';
+
+        const chips = [{ id: 'general', label: 'Generales' }]
+            .concat([...mapClientes.entries()].map(([id, nombre]) => ({ id, label: '👤 ' + (nombre || id) })))
+            .concat([{ id: 'todas', label: 'Todas' }]);
+
+        const activo = this.filters.cliente;
+        container.innerHTML = chips.map((c) =>
+            '<button type="button" data-cliente="' + this.escapeHtml(c.id) + '" style="padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid ' + (c.id === activo ? '#2563eb' : '#e2e8f0') + ';background:' + (c.id === activo ? '#2563eb' : '#fff') + ';color:' + (c.id === activo ? '#fff' : '#475569') + ';max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + this.escapeHtml(c.label) + '</button>'
+        ).join('');
+    },
+
+    renderLoading() {
+        const tbody = document.getElementById('tarifasTableBody');
+        if (!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="7" style="padding:32px;text-align:center;color:#94a3b8;font-size:13px;">Cargando tarifas...</td></tr>';
+    },
+
+    render() {
+        const tbody = document.getElementById('tarifasTableBody');
+        const countEl = document.getElementById('tarifasCount');
+        const demoBanner = document.getElementById('tarifasDemoBanner');
+        if (!tbody) return;
+
+        if (demoBanner) demoBanner.style.display = this.demoMode ? 'block' : 'none';
+
+        const filtradas = this.tarifas.filter((t) => {
+            if (this.filters.cliente === 'general') {
+                if (t.cliente_id) return false;
+            } else if (this.filters.cliente !== 'todas') {
+                if (t.cliente_id !== this.filters.cliente) return false;
+            }
+            if (this.filters.vigencia === 'vigentes' && this.estadoTarifa(t) !== 'vigente') return false;
+            if (this.filters.q) {
+                const q = this.filters.q;
+                const ensayo = String(t.ensayo || '').toLowerCase();
+                const producto = String(t.producto || '').toLowerCase();
+                if (!ensayo.includes(q) && !producto.includes(q)) return false;
+            }
+            return true;
+        });
+
+        if (countEl) countEl.textContent = filtradas.length === 1 ? '1 tarifa' : filtradas.length + ' tarifas';
+
+        if (filtradas.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="padding:48px 24px;text-align:center;">' +
+                '<div style="color:#94a3b8;font-size:13px;margin-bottom:12px;">No hay tarifas que coincidan con los filtros.</div>' +
+                '<button type="button" onclick="TarifasModule.openModal(null)" style="padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">+ Nueva Tarifa</button>' +
+                '</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = filtradas.map((t) => this.renderRow(t)).join('');
+    },
+
+    renderRow(t) {
+        const estado = this.estadoTarifa(t);
+        const badges = {
+            vigente: { bg: '#dcfce7', color: '#166534', label: 'Vigente' },
+            vencida: { bg: '#fef3c7', color: '#92400e', label: 'Vencida' },
+            inactiva: { bg: '#f1f5f9', color: '#64748b', label: 'Inactiva' }
+        };
+        const badge = badges[estado];
+
+        const tieneCliente = !!(t.cliente_id || t.cliente_nombre);
+        const tipoValor = this.escapeHtml(t.tipo_tarifa || '—');
+        let tipoCell = '<span style="background:#f1f5f9;color:#475569;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;">' + tipoValor + '</span>';
+        if (tieneCliente) {
+            tipoCell += '<div style="margin-top:3px;">' +
+                '<span title="' + this.escapeHtml(t.cliente_nombre || 'Cliente') + '" style="display:inline-block;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;background:#dbeafe;color:#1e40af;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;">👤 ' + this.escapeHtml(t.cliente_nombre || 'Cliente') + '</span>' +
+                '</div>';
+        }
+
+        const tdBase = 'padding: 10px 12px; white-space: normal; overflow-wrap: anywhere; word-break: break-word;';
+
+        return '<tr style="border-bottom: 1px solid #f1f5f9;">' +
+            '<td style="' + tdBase + ' font-weight: 600; color: #1e293b;">' + this.escapeHtml(t.producto || '—') + '</td>' +
+            '<td style="' + tdBase + ' color: #334155;">' + this.escapeHtml(t.ensayo || '—') + '</td>' +
+            '<td style="' + tdBase + ' overflow: hidden;">' + tipoCell + '</td>' +
+            '<td style="' + tdBase + ' color: #64748b;">' + this.escapeHtml(t.documento_normativo || '—') + '</td>' +
+            '<td style="' + tdBase + ' text-align: right; font-weight: 600; color: #16a34a; white-space: nowrap;">' + this.formatMoney(t.precio_fijo) + '</td>' +
+            '<td style="' + tdBase + ' text-align: center;"><span style="background: ' + badge.bg + '; color: ' + badge.color + '; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; white-space: nowrap;">' + badge.label + '</span></td>' +
+            '<td style="padding: 10px 6px; text-align: center; white-space: nowrap;">' +
+                '<button type="button" onclick="TarifasModule.openDetalle(\'' + t.id + '\')" style="background:none;border:none;cursor:pointer;color:#2563eb;padding:4px;" title="Ver detalle">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+                '</button> ' +
+                '<button type="button" onclick="TarifasModule.openModal(\'' + t.id + '\')" style="background:none;border:none;cursor:pointer;color:#64748b;padding:4px;" title="Editar">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>' +
+                '</button> ' +
+                '<button type="button" onclick="TarifasModule.toggleVigencia(\'' + t.id + '\')" style="background:none;border:none;cursor:pointer;color:' + (t.vigente ? '#16a34a' : '#94a3b8') + ';padding:4px;" title="' + (t.vigente ? 'Desactivar' : 'Activar') + '">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>' +
+                '</button> ' +
+                '<button type="button" onclick="TarifasModule.remove(\'' + t.id + '\')" style="background:none;border:none;cursor:pointer;color:#ef4444;padding:4px;" title="Eliminar">' +
+                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>' +
+                '</button>' +
+            '</td>' +
+        '</tr>';
+    },
+
+    estadoTarifa(t) {
+        if (!t.vigente) return 'inactiva';
+        const hoy = new Date().toISOString().slice(0, 10);
+        if (t.fecha_fin && t.fecha_fin < hoy) return 'vencida';
+        return 'vigente';
+    },
+
+    openDetalle(id) {
+        const t = this.tarifas.find((x) => x.id === id);
+        if (!t) return;
+
+        const estado = this.estadoTarifa(t);
+        const badges = {
+            vigente: { bg: '#dcfce7', color: '#166534', label: 'Vigente' },
+            vencida: { bg: '#fef3c7', color: '#92400e', label: 'Vencida' },
+            inactiva: { bg: '#f1f5f9', color: '#64748b', label: 'Inactiva' }
+        };
+        const badge = badges[estado];
+
+        const fila = (label, valor) =>
+            '<div style="display:flex;gap:12px;padding:9px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">' +
+                '<span style="width:140px;flex-shrink:0;color:#64748b;font-weight:600;">' + label + '</span>' +
+                '<span style="color:#1e293b;overflow-wrap:anywhere;">' + valor + '</span>' +
+            '</div>';
+
+        let creada = '—';
+        if (t.creado_en) {
+            try {
+                const d = new Date(t.creado_en);
+                creada = d.toLocaleDateString('es-CO') + ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+            } catch (e) { creada = t.creado_en; }
+        }
+
+        const overlay = document.createElement('div');
+        overlay.className = 'cfg-modal-overlay';
+        overlay.innerHTML =
+            '<div class="cfg-modal" style="max-width:520px;">' +
+                '<div class="cfg-modal__header">' +
+                    '<h3>Detalle de la tarifa</h3>' +
+                '</div>' +
+                '<div class="cfg-modal__body" style="padding-top:8px;">' +
+                    fila('Producto', this.escapeHtml(t.producto || '—')) +
+                    fila('Ensayo', this.escapeHtml(t.ensayo || '—')) +
+                    fila('Norma', this.escapeHtml(t.documento_normativo || '—')) +
+                    fila('Tipo', this.escapeHtml(t.tipo_tarifa || '—') + (t.cliente_nombre ? ' · 👤 ' + this.escapeHtml(t.cliente_nombre) : '')) +
+                    fila('Tipo de precio', this.escapeHtml((t.tipo_precio || 'fijo').charAt(0).toUpperCase() + (t.tipo_precio || 'fijo').slice(1))) +
+                    fila('Precio', '<strong style="color:#16a34a;">' + this.formatMoney(t.precio_fijo) + '</strong>') +
+                    fila('Vigencia desde', this.formatDate(t.fecha_inicio)) +
+                    fila('Vigencia hasta', t.fecha_fin ? this.formatDate(t.fecha_fin) : 'Indefinida') +
+                    fila('Estado', '<span style="background:' + badge.bg + ';color:' + badge.color + ';padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600;">' + badge.label + '</span>') +
+                    fila('Creada', creada) +
+                '</div>' +
+                '<div class="cfg-modal__footer">' +
+                    '<button type="button" class="cfg-btn cfg-btn--secondary" data-cerrar-detalle>Cerrar</button>' +
+                    '<button type="button" class="cfg-btn cfg-btn--primary" data-editar-detalle>Editar</button>' +
+                '</div>' +
+            '</div>';
+
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('show'));
+
+        const cerrar = () => { overlay.classList.remove('show'); setTimeout(() => overlay.remove(), 200); };
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) cerrar(); });
+        overlay.querySelector('[data-cerrar-detalle]').onclick = cerrar;
+        overlay.querySelector('[data-editar-detalle]').onclick = () => { cerrar(); this.openModal(t.id); };
+    },
+
+    openModal(id) {
+        const modal = document.getElementById('tarifaModal');
+        if (!modal) return;
+
+        const tarifa = id ? this.tarifas.find((t) => t.id === id) : null;
+        const title = document.getElementById('tarifaModalTitle');
+        if (title) title.textContent = tarifa ? 'Editar Tarifa' : 'Nueva Tarifa';
+
+        document.getElementById('tarifaEditId').value = tarifa ? tarifa.id : '';
+        document.getElementById('tarifaEnsayo').value = tarifa ? (tarifa.ensayo || '') : '';
+        document.getElementById('tarifaProducto').value = tarifa ? (tarifa.producto || '') : '';
+        document.getElementById('tarifaNorma').value = tarifa ? (tarifa.documento_normativo || '') : '';
+        document.getElementById('tarifaTipo').value = tarifa ? (tarifa.tipo_tarifa || 'base') : 'base';
+        document.getElementById('tarifaPrecio').value = tarifa && tarifa.precio_fijo != null ? tarifa.precio_fijo : '';
+        document.getElementById('tarifaFechaInicio').value = tarifa ? (tarifa.fecha_inicio || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
+        document.getElementById('tarifaFechaFin').value = tarifa ? (tarifa.fecha_fin || '') : '';
+
+        this.populateClienteSelect(tarifa ? tarifa.cliente_id : '');
+        this.toggleClienteGroup();
+
+        modal.classList.add('modal--open');
+        modal.setAttribute('aria-hidden', 'false');
+    },
+
+    populateClienteSelect(selectedId) {
+        const select = document.getElementById('tarifaCliente');
+        if (!select) return;
+        select.innerHTML = '<option value="">Seleccione un cliente...</option>';
+        (this.clientes || []).forEach((c) => {
+            const nombre = c.nombre_empresa || c.nombre || c.razon_social || c.id;
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = nombre;
+            if (selectedId && c.id === selectedId) opt.selected = true;
+            select.appendChild(opt);
+        });
+    },
+
+    toggleClienteGroup() {
+        const tipoSelect = document.getElementById('tarifaTipo');
+        const grupo = document.getElementById('tarifaClienteGroup');
+        if (tipoSelect && grupo) grupo.style.display = tipoSelect.value === 'cliente' ? 'block' : 'none';
+    },
+
+    closeModal() {
+        const modal = document.getElementById('tarifaModal');
+        if (!modal) return;
+        modal.classList.remove('modal--open');
+        modal.setAttribute('aria-hidden', 'true');
+    },
+
+    async save() {
+        const editId = document.getElementById('tarifaEditId').value;
+        const ensayo = document.getElementById('tarifaEnsayo').value.trim();
+        const producto = document.getElementById('tarifaProducto').value.trim();
+        const norma = document.getElementById('tarifaNorma').value.trim();
+        const tipo = document.getElementById('tarifaTipo').value;
+        const clienteId = document.getElementById('tarifaCliente').value;
+        const precio = Math.max(0, Number(document.getElementById('tarifaPrecio').value) || 0);
+        const fechaInicio = document.getElementById('tarifaFechaInicio').value;
+        const fechaFin = document.getElementById('tarifaFechaFin').value || null;
+
+        if (!ensayo || !producto || !fechaInicio) {
+            if (typeof showToast === 'function') showToast('Completa los campos obligatorios (Ensayo, Producto, Vigencia desde).', 'error');
+            return;
+        }
+        if (tipo === 'cliente' && !clienteId) {
+            if (typeof showToast === 'function') showToast('Selecciona el cliente para la tarifa por cliente.', 'error');
+            return;
+        }
+
+        const clienteNombre = clienteId
+            ? ((this.clientes.find((c) => c.id === clienteId) || {}).nombre_empresa || clienteId)
+            : null;
+
+        const payload = {
+            tipo_tarifa: tipo,
+            cliente_id: tipo === 'cliente' ? clienteId : null,
+            ensayo,
+            producto,
+            documento_normativo: norma || null,
+            tipo_precio: 'fijo',
+            precio_fijo: precio,
+            fecha_inicio: fechaInicio,
+            fecha_fin: fechaFin
+        };
+
+        try {
+            if (!this.demoMode) {
+                const action = editId ? 'update_tarifa' : 'add_tarifa';
+                const data = await fetchFromDatabase(action, Object.assign(
+                    { id: editId || undefined, session_token: this.getSessionToken() },
+                    payload
+                ));
+                if (!data || !data.ok) throw new Error((data && data.error) || 'Error del servidor');
+                await this.load();
+            } else {
+                if (editId) {
+                    const idx = this.tarifas.findIndex((t) => t.id === editId);
+                    if (idx >= 0) this.tarifas[idx] = Object.assign({}, this.tarifas[idx], payload, { cliente_nombre: clienteNombre });
+                } else {
+                    this.tarifas.unshift(Object.assign({ id: 'demo-' + Date.now(), vigente: true, cliente_nombre: clienteNombre }, payload));
+                }
+                this.render();
+            }
+
+            this.closeModal();
+            const msgDemo = this.demoMode ? ' (modo demostración)' : '';
+            if (typeof showToast === 'function') showToast((editId ? 'Tarifa actualizada.' : 'Tarifa creada.') + msgDemo, 'success');
+        } catch (err) {
+            console.error('TarifasModule.save:', err);
+            if (typeof showToast === 'function') showToast('No se pudo guardar la tarifa: ' + err.message, 'error');
+        }
+    },
+
+    async toggleVigencia(id) {
+        const tarifa = this.tarifas.find((t) => t.id === id);
+        if (!tarifa) return;
+
+        try {
+            if (!this.demoMode) {
+                const data = await fetchFromDatabase('update_tarifa', { id, vigente: !tarifa.vigente, session_token: this.getSessionToken() });
+                if (!data || !data.ok) throw new Error((data && data.error) || 'Error del servidor');
+                await this.load();
+            } else {
+                tarifa.vigente = !tarifa.vigente;
+                this.render();
+            }
+            if (typeof showToast === 'function') showToast((tarifa.vigente ? 'Tarifa activada.' : 'Tarifa desactivada.') + (this.demoMode ? ' (modo demostración)' : ''), 'success');
+        } catch (err) {
+            console.error('TarifasModule.toggleVigencia:', err);
+            if (typeof showToast === 'function') showToast('No se pudo cambiar la vigencia: ' + err.message, 'error');
+        }
+    },
+
+    remove(id) {
+        if (typeof showConfirmModal !== 'function') return;
+        showConfirmModal(
+            'Eliminar tarifa',
+            'Esta acción eliminará la tarifa de forma permanente. ¿Deseas continuar?',
+            async () => {
+                try {
+                    if (!this.demoMode) {
+                        const data = await fetchFromDatabase('delete_tarifa', { id, session_token: this.getSessionToken() });
+                        if (!data || !data.ok) throw new Error((data && data.error) || 'Error del servidor');
+                        await this.load();
+                    } else {
+                        this.tarifas = this.tarifas.filter((t) => t.id !== id);
+                        this.render();
+                    }
+                    if (typeof showToast === 'function') showToast('Tarifa eliminada.' + (this.demoMode ? ' (modo demostración)' : ''), 'success');
+                } catch (err) {
+                    console.error('TarifasModule.remove:', err);
+                    if (typeof showToast === 'function') showToast('No se pudo eliminar la tarifa: ' + err.message, 'error');
+                }
+            },
+            true
+        );
+    },
+
+    formatMoney(value) {
+        const num = Number(value) || 0;
+        return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(num);
+    },
+
+    formatDate(iso) {
+        if (!iso) return '—';
+        try {
+            return new Date(iso + 'T00:00:00').toLocaleDateString('es-CO');
+        } catch (e) {
+            return iso;
+        }
+    },
+
+    escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+};
+
+window.TarifasModule = TarifasModule;

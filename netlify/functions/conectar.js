@@ -3346,6 +3346,181 @@ exports.handler = async (event) => {
                 return jsonResponse(200, { ok: true, cotizacion: nueva });
             }
 
+            // ── GESTIÓN DE TARIFAS (tarifas_ensayos) ──
+
+            // Listar tarifas con filtros opcionales (búsqueda, tipo, cliente, vigencia)
+            // Incluye la lista de clientes para el selector del formulario
+            if (payload.action === 'get_tarifas') {
+                const vAdmin = await validarSesionAdmin(supabase, payload);
+                if (vAdmin.error) return vAdmin.error;
+
+                let query = supabase
+                    .from('tarifas_ensayos')
+                    .select('*');
+
+                if (payload.tipo_tarifa) {
+                    query = query.eq('tipo_tarifa', payload.tipo_tarifa);
+                }
+                if (payload.cliente_id) {
+                    query = query.eq('cliente_id', payload.cliente_id);
+                }
+                if (payload.vigente === true) {
+                    query = query.eq('vigente', true);
+                }
+                if (payload.q) {
+                    const q = String(payload.q).replace(/[%_\\]/g, (m) => '\\' + m);
+                    query = query.or(`ensayo.ilike.%${q}%,producto.ilike.%${q}%`);
+                }
+
+                const { data, error } = await query.order('ensayo', { ascending: true });
+
+                if (error) {
+                    return jsonResponse(500, { ok: false, error: 'Error al consultar tarifas', detail: error.message });
+                }
+
+                // Resolver nombre del cliente asociado a cada tarifa por cliente
+                const clienteIds = [...new Set((data || []).map((t) => t.cliente_id).filter(Boolean))];
+                const mapClientes = {};
+                if (clienteIds.length) {
+                    const { data: rowsClientes, error: errCli } = await supabase
+                        .from('clientes')
+                        .select('id, nombre_empresa')
+                        .in('id', clienteIds);
+                    if (!errCli && Array.isArray(rowsClientes)) {
+                        rowsClientes.forEach((c) => { mapClientes[c.id] = c.nombre_empresa; });
+                    }
+                }
+
+                const tarifas = (data || []).map((t) => Object.assign({}, t, {
+                    cliente_nombre: t.cliente_id ? (mapClientes[t.cliente_id] || null) : null
+                }));
+
+                const { data: todosClientes, error: errTodos } = await supabase
+                    .from('clientes')
+                    .select('id, nombre_empresa')
+                    .order('nombre_empresa', { ascending: true });
+
+                return jsonResponse(200, {
+                    ok: true,
+                    tarifas,
+                    clientes: errTodos ? [] : (todosClientes || [])
+                });
+            }
+
+            // Crear tarifa
+            if (payload.action === 'add_tarifa') {
+                const vAdmin = await validarSesionAdmin(supabase, payload);
+                if (vAdmin.error) return vAdmin.error;
+
+                const ensayo = normalizeText(payload.ensayo);
+                const producto = normalizeText(payload.producto);
+                if (!ensayo || !producto) {
+                    return jsonResponse(400, { ok: false, error: 'ensayo y producto son obligatorios' });
+                }
+
+                const tipoTarifa = normalizeText(payload.tipo_tarifa) || 'base';
+                const tipoPrecio = normalizeText(payload.tipo_precio) || 'fijo';
+                const precioFijo = payload.precio_fijo != null ? Number(payload.precio_fijo) : null;
+                if (tipoPrecio === 'fijo' && (!Number.isFinite(precioFijo) || precioFijo < 0)) {
+                    return jsonResponse(400, { ok: false, error: 'precio_fijo válido es obligatorio' });
+                }
+                if (tipoTarifa === 'cliente' && !payload.cliente_id) {
+                    return jsonResponse(400, { ok: false, error: 'cliente_id es obligatorio para tarifas por cliente' });
+                }
+
+                const fila = {
+                    tipo_tarifa: tipoTarifa,
+                    cliente_id: tipoTarifa === 'cliente' ? payload.cliente_id : null,
+                    ensayo,
+                    producto,
+                    documento_normativo: normalizeText(payload.documento_normativo) || null,
+                    tipo_precio: tipoPrecio,
+                    precio_fijo: Number.isFinite(precioFijo) ? precioFijo : null,
+                    descuento_porcentaje: payload.descuento_porcentaje != null ? Number(payload.descuento_porcentaje) : null,
+                    precio_base_referencia: payload.precio_base_referencia != null ? Number(payload.precio_base_referencia) : null,
+                    precio_final_congelado: payload.precio_final_congelado != null ? Number(payload.precio_final_congelado) : null,
+                    vigente: payload.vigente !== false,
+                    fecha_inicio: payload.fecha_inicio || new Date().toISOString().slice(0, 10),
+                    fecha_fin: payload.fecha_fin || null,
+                    creado_por: vAdmin.admin && vAdmin.admin.id ? vAdmin.admin.id : null
+                };
+
+                const { data, error } = await supabase
+                    .from('tarifas_ensayos')
+                    .insert(fila)
+                    .select()
+                    .single();
+
+                if (error) {
+                    return jsonResponse(500, { ok: false, error: 'Error al crear tarifa', detail: error.message });
+                }
+
+                return jsonResponse(200, { ok: true, tarifa: data });
+            }
+
+            // Actualizar tarifa (parcial: solo los campos enviados)
+            if (payload.action === 'update_tarifa') {
+                const vAdmin = await validarSesionAdmin(supabase, payload);
+                if (vAdmin.error) return vAdmin.error;
+
+                if (!payload.id) {
+                    return jsonResponse(400, { ok: false, error: 'id requerido' });
+                }
+
+                const updates = {};
+                if (payload.tipo_tarifa !== undefined) updates.tipo_tarifa = normalizeText(payload.tipo_tarifa) || 'base';
+                if (payload.cliente_id !== undefined) updates.cliente_id = payload.cliente_id || null;
+                if (payload.ensayo !== undefined) updates.ensayo = normalizeText(payload.ensayo);
+                if (payload.producto !== undefined) updates.producto = normalizeText(payload.producto);
+                if (payload.documento_normativo !== undefined) updates.documento_normativo = normalizeText(payload.documento_normativo) || null;
+                if (payload.tipo_precio !== undefined) updates.tipo_precio = normalizeText(payload.tipo_precio) || 'fijo';
+                if (payload.precio_fijo !== undefined) updates.precio_fijo = payload.precio_fijo === null ? null : Number(payload.precio_fijo);
+                if (payload.descuento_porcentaje !== undefined) updates.descuento_porcentaje = payload.descuento_porcentaje === null ? null : Number(payload.descuento_porcentaje);
+                if (payload.precio_base_referencia !== undefined) updates.precio_base_referencia = payload.precio_base_referencia === null ? null : Number(payload.precio_base_referencia);
+                if (payload.precio_final_congelado !== undefined) updates.precio_final_congelado = payload.precio_final_congelado === null ? null : Number(payload.precio_final_congelado);
+                if (payload.vigente !== undefined) updates.vigente = !!payload.vigente;
+                if (payload.fecha_inicio !== undefined && payload.fecha_inicio) updates.fecha_inicio = payload.fecha_inicio;
+                if (payload.fecha_fin !== undefined) updates.fecha_fin = payload.fecha_fin || null;
+
+                if (Object.keys(updates).length === 0) {
+                    return jsonResponse(400, { ok: false, error: 'No hay campos para actualizar' });
+                }
+
+                const { data, error } = await supabase
+                    .from('tarifas_ensayos')
+                    .update(updates)
+                    .eq('id', payload.id)
+                    .select()
+                    .single();
+
+                if (error) {
+                    return jsonResponse(500, { ok: false, error: 'Error al actualizar tarifa', detail: error.message });
+                }
+
+                return jsonResponse(200, { ok: true, tarifa: data });
+            }
+
+            // Eliminar tarifa
+            if (payload.action === 'delete_tarifa') {
+                const vAdmin = await validarSesionAdmin(supabase, payload);
+                if (vAdmin.error) return vAdmin.error;
+
+                if (!payload.id) {
+                    return jsonResponse(400, { ok: false, error: 'id requerido' });
+                }
+
+                const { error } = await supabase
+                    .from('tarifas_ensayos')
+                    .delete()
+                    .eq('id', payload.id);
+
+                if (error) {
+                    return jsonResponse(500, { ok: false, error: 'Error al eliminar tarifa', detail: error.message });
+                }
+
+                return jsonResponse(200, { ok: true });
+            }
+
             // ── GESTIÓN DE INFORMES (informes_ensayo_ac + Storage) ──
 
             // Obtener informes de un proceso

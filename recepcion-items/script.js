@@ -480,6 +480,12 @@ function cargarEnsayosNoAcreditados() {
 // Variables para la firma digital
 let signaturePads = {}; // Objeto para almacenar múltiples instancias de SignaturePad
 let signatureData = {}; // Almacena las firmas como URLs de datos
+// Estado interno para manejo robusto de firmas (resize/trazos)
+const _sigDrawing = {};      // Indica si el usuario esta trazando en cada canvas (no resetear el canvas durante el trazo)
+const _sigLastSize = {};     // Ultimo tamano aplicado a cada canvas (evita resets innecesarios)
+const _sigResizeTimers = {}; // Timers de debounce del evento resize por canvas
+const _sigResizeFn = {};     // Funcion de resize por canvas (para aplicar el cambio pospuesto tras endStroke)
+let _fullscreenLastSize = null; // Ultimo tamano aplicado al canvas de firma en pantalla completa
 let generatedPDF = null; // Almacena el PDF generado como una URL de datos (data URI)
 // Mapa para almacenar imágenes por índice de ítem (data URLs)
 const itemImagesMap = {};
@@ -1349,8 +1355,13 @@ async function loadPredefinedItemsNoAcredFromJSON() {
  * e intenta cargar un borrador si existe.
  */
 document.addEventListener('DOMContentLoaded', async function() {
-    initializeSignatureCanvas(); // Inicializa el canvas básico para dibujo
-    initializeMultipleSignaturePads(); // Inicializa múltiples SignaturePads
+    // Los pads de firma se inicializan esperando a que la libreria (CDN) este disponible.
+    // Un fallo aqui NO debe congelar el resto de la pagina.
+    try {
+        esperarSignaturePadEInicializar();
+    } catch (e) {
+        console.error('Error inicializando pads de firma:', e);
+    }
 
     // Auto-abrir modal de marcación si viene con ?open=marcacion
     if (new URLSearchParams(window.location.search).get('open') === 'marcacion') {
@@ -2541,14 +2552,39 @@ function reserveReceptionNumber(code) {
 }
 
 /**
- * Inicializa múltiples SignaturePads para diferentes secciones
+ * Espera a que la libreria SignaturePad (CDN) este disponible y luego inicializa los pads.
+ * Si el CDN no responde, informa al usuario y NO bloquea el resto de la pagina.
+ */
+function esperarSignaturePadEInicializar() {
+    let intentos = 0;
+    const maxIntentos = 25; // ~5 segundos (poll cada 200 ms)
+    (function esperar() {
+        if (typeof SignaturePad !== 'undefined') {
+            initializeMultipleSignaturePads();
+            return;
+        }
+        intentos++;
+        if (intentos >= maxIntentos) {
+            console.error('SignaturePad no se cargo desde el CDN. Los pads de firma quedaran deshabilitados.');
+            showNotification('Error cargando el modulo de firmas. Revise su conexion y recargue la pagina.', 'error');
+            return;
+        }
+        setTimeout(esperar, 200);
+    })();
+}
+
+/**
+ * Inicializa multiples SignaturePads para diferentes secciones
+ * Resistente a resizes (mobile: teclado/rotacion): no borra la firma a mitad del trazo.
  */
 function initializeMultipleSignaturePads() {
     const canvasIds = ['signatureCanvasRecepcion', 'signatureCanvasEntrega', 'signatureCanvasHighTest'];
-    
+
     canvasIds.forEach(canvasId => {
         const canvas = document.getElementById(canvasId);
-        if (canvas) {
+        if (!canvas) return;
+
+        try {
             signaturePads[canvasId] = new SignaturePad(canvas, {
                 backgroundColor: 'rgba(255, 255, 255, 0)',
                 penColor: 'rgb(0, 0, 0)',
@@ -2557,23 +2593,82 @@ function initializeMultipleSignaturePads() {
                 maxWidth: 2.5
             });
 
-            // Redimensionar canvas si es necesario
+            _sigDrawing[canvasId] = false;
+
+            // No resetear el canvas mientras el usuario esta trazando
+            signaturePads[canvasId].addEventListener('beginStroke', function() {
+                _sigDrawing[canvasId] = true;
+            });
+            signaturePads[canvasId].addEventListener('endStroke', function() {
+                _sigDrawing[canvasId] = false;
+                aplicarResizePendiente(canvasId);
+            });
+
+            // En escritorio el tamano visible del canvas depende de los atributos
+            // width/height (no hay CSS que lo fije). Congelamos el tamano de layout
+            // para que cambiar los atributos no agrande el canvas en cada resize.
+            // En movil el tamano lo fija responsive.css (!important) y no se altera.
+            try {
+                const rect0 = canvas.getBoundingClientRect();
+                if (rect0.width > 10 && !canvas.style.width) {
+                    canvas.style.width = rect0.width + 'px';
+                    canvas.style.height = rect0.height + 'px';
+                }
+            } catch (e) { /* no critico */ }
+
+            /** Redimensiona el canvas conservando la firma (guardada o sin guardar) */
             function resizeCanvas() {
                 const ratio = Math.max(window.devicePixelRatio || 1, 1);
-                canvas.width = canvas.offsetWidth * ratio;
-                canvas.height = canvas.offsetHeight * ratio;
+                const w = Math.round(canvas.offsetWidth * ratio);
+                const h = Math.round(canvas.offsetHeight * ratio);
+                const last = _sigLastSize[canvasId] || {};
+                if (last.w === w && last.h === h) return; // sin cambio real de tamano: no tocar
+
+                if (_sigDrawing[canvasId]) return; // pospuesto hasta terminar el trazo
+
+                _sigLastSize[canvasId] = { w: w, h: h };
+
+                // Conservar el contenido actual: firma guardada o trazada sin guardar
+                let contenido = signatureData[canvasId] || null;
+                try {
+                    if (signaturePads[canvasId] && !signaturePads[canvasId].isEmpty()) {
+                        contenido = signaturePads[canvasId].toDataURL();
+                    }
+                } catch (e) { /* se usa signatureData como respaldo */ }
+
+                canvas.width = w;
+                canvas.height = h;
                 canvas.getContext('2d').scale(ratio, ratio);
                 signaturePads[canvasId].clear();
-                
-                if (signatureData[canvasId]) {
-                    signaturePads[canvasId].fromDataURL(signatureData[canvasId]);
+
+                if (contenido) {
+                    signaturePads[canvasId].fromDataURL(contenido);
                 }
             }
 
-            window.addEventListener('resize', resizeCanvas);
+            _sigResizeFn[canvasId] = resizeCanvas;
+
+            // Debounce: evita multiples resets seguidos por el teclado/barra de URL en movil
+            function resizeDebounced() {
+                clearTimeout(_sigResizeTimers[canvasId]);
+                _sigResizeTimers[canvasId] = setTimeout(resizeCanvas, 200);
+            }
+
+            window.addEventListener('resize', resizeDebounced);
             resizeCanvas();
+            // Re-medir por si el layout movil termina de calcularse despues (canvas medido en 0)
+            setTimeout(resizeCanvas, 300);
+            setTimeout(resizeCanvas, 1000);
+        } catch (e) {
+            console.error('Error inicializando SignaturePad para ' + canvasId + ':', e);
         }
     });
+}
+
+/** Aplica un cambio de tamano que fue pospuesto porque el usuario estaba trazando */
+function aplicarResizePendiente(canvasId) {
+    const fn = _sigResizeFn[canvasId];
+    if (fn) fn();
 }
 
 /**
@@ -2690,7 +2785,11 @@ function clearSignature(type) {
         
         showNotification(`🗑️ ${mensaje}`, 'info');
     } else {
-        showNotification(`❌ No se encontró el canvas de firma para ${type}`, 'error');
+        if (type === 'HighTest') {
+            showNotification('ℹ️ La sección HIGH TEST no tiene área de firma propia (solo nombre y cargo)', 'info');
+        } else {
+            showNotification(`❌ No se encontró el canvas de firma para ${type}`, 'error');
+        }
     }
 }
 
@@ -2754,39 +2853,74 @@ function openSignatureFullscreen(type) {
     const title = document.getElementById('signatureFullscreenTitle');
     if (!modal || !canvas) return;
 
+    if (typeof SignaturePad === 'undefined') {
+        showNotification('Error cargando el modulo de firmas. Revise su conexion y recargue la pagina.', 'error');
+        return;
+    }
+
     const labels = { Recepcion: 'Recepción', Entrega: 'Entrega', HighTest: 'HIGH TEST' };
     title.textContent = `Firma de ${labels[type] || type} - Pantalla completa`;
 
     modal.style.display = 'flex';
 
-    // Esperar a que el modal sea visible para dimensionar el canvas
-    requestAnimationFrame(() => {
-        const rect = canvas.getBoundingClientRect();
-        const ratio = Math.max(window.devicePixelRatio || 1, 1);
-        canvas.width = rect.width * ratio;
-        canvas.height = rect.height * ratio;
-        canvas.getContext('2d').scale(ratio, ratio);
+    // Dimensionar el canvas cuando el modal ya sea visible y el layout este listo.
+    // En moviles el primer frame puede medir 0: se usa un tamano de respaldo y se
+    // vuelve a medir poco despues. Se reutiliza UNA sola instancia de pad para
+    // evitar pads superpuestos compitiendo por los eventos tactiles.
+    const dimensionar = function() {
+        try {
+            const rect = canvas.getBoundingClientRect();
+            const ratio = Math.max(window.devicePixelRatio || 1, 1);
+            const anchoCss = rect.width > 10 ? rect.width : 650;   // respaldo si el layout no esta listo
+            const altoCss = rect.height > 10 ? rect.height : 350;  // respaldo si el layout no esta listo
+            const w = Math.round(anchoCss * ratio);
+            const h = Math.round(altoCss * ratio);
+            const last = _fullscreenLastSize || {};
 
-        _fullscreenSignaturePad = new SignaturePad(canvas, {
-            backgroundColor: 'rgba(255, 255, 255, 0)',
-            penColor: 'rgb(0, 0, 0)',
-            velocityFilterWeight: 0.7,
-            minWidth: 0.5,
-            maxWidth: 2.5
-        });
+            if (last.w !== w || last.h !== h) {
+                _fullscreenLastSize = { w: w, h: h };
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext('2d').scale(ratio, ratio);
+            }
 
-        // Restaurar firma previa si existe
-        const canvasId = `signatureCanvas${type}`;
-        if (signatureData[canvasId]) {
-            _fullscreenSignaturePad.fromDataURL(signatureData[canvasId]);
+            if (!_fullscreenSignaturePad) {
+                _fullscreenSignaturePad = new SignaturePad(canvas, {
+                    backgroundColor: 'rgba(255, 255, 255, 0)',
+                    penColor: 'rgb(0, 0, 0)',
+                    velocityFilterWeight: 0.7,
+                    minWidth: 0.5,
+                    maxWidth: 2.5
+                });
+            } else {
+                _fullscreenSignaturePad.clear(); // resetea bitmap y puntos internos
+            }
+
+            // Restaurar firma previa si existe
+            const canvasId = `signatureCanvas${type}`;
+            if (signatureData[canvasId]) {
+                _fullscreenSignaturePad.fromDataURL(signatureData[canvasId]);
+            }
+        } catch (e) {
+            console.error('Error preparando la firma en pantalla completa:', e);
+            showNotification('Error al preparar el area de firma. Cierre y abra de nuevo.', 'error');
         }
-    });
+    };
+
+    requestAnimationFrame(dimensionar);
+    // Re-medir por si el layout del movil termino de calcularse despues del primer frame
+    setTimeout(dimensionar, 100);
 }
 
 function closeSignatureFullscreen() {
     const modal = document.getElementById('signatureFullscreenModal');
     if (modal) modal.style.display = 'none';
-    _fullscreenSignaturePad = null;
+    // Destruir el pad (libera sus listeners sobre el canvas) para no acumular instancias
+    if (_fullscreenSignaturePad) {
+        try { _fullscreenSignaturePad.off(); } catch (e) { /* noop */ }
+        _fullscreenSignaturePad = null;
+    }
+    _fullscreenLastSize = null;
     _fullscreenSignatureType = null;
 }
 
@@ -2818,6 +2952,7 @@ function saveAndCloseFullscreen() {
         originalCanvas.getContext('2d').scale(ratio, ratio);
         signaturePads[canvasId].clear();
         signaturePads[canvasId].fromDataURL(dataURL);
+        _sigLastSize[canvasId] = { w: Math.round(originalCanvas.offsetWidth * Math.max(window.devicePixelRatio || 1, 1)), h: Math.round(originalCanvas.offsetHeight * Math.max(window.devicePixelRatio || 1, 1)) };
     }
 
     const labels = { Recepcion: 'Recepción del Cliente', Entrega: 'Entrega del Cliente', HighTest: 'HIGH TEST SAS' };
@@ -5098,7 +5233,7 @@ function resetForm() {
         Object.keys(signatureData).forEach(k => signatureData[k] = null);
     }
     if (typeof _fullscreenSignaturePad !== 'undefined' && _fullscreenSignaturePad) {
-        _fullscreenSignaturePad.clear();
+        try { _fullscreenSignaturePad.off(); } catch (e) { /* noop */ }
         _fullscreenSignaturePad = null;
     }
     if (typeof generatedPDF !== 'undefined') {
@@ -6461,10 +6596,22 @@ function generatePDFRecepcion() {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('INFORMACIÓN GENERAL', margin, y); y += 6;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
     const col1X = margin, col2X = 110, lineGap = 6;
-    doc.text(`Nº Recepción: ${formData.cotizacion || '-'}`, col1X, y);
-    doc.text(`Cliente: ${formData.cliente || '-'}`, col2X, y); y += lineGap;
-    doc.text(`Fecha Recepción: ${formData.fechaRecepcion || '-'}`, col1X, y);
-    doc.text(`NIT / CC: ${formData.nitEmpresa || '-'}`, col2X, y); y += lineGap;
+    // Anchos máximos por columna para evitar desbordes fuera del borde derecho
+    const col1MaxW = col2X - col1X - 2;
+    const col2MaxW = 190 - col2X;
+    const recepLines = doc.splitTextToSize(`Nº Recepción: ${formData.cotizacion || '-'}`, col1MaxW);
+    const clienteLines = doc.splitTextToSize(`Cliente: ${formData.cliente || '-'}`, col2MaxW);
+    doc.text(recepLines, col1X, y);
+    doc.text(clienteLines, col2X, y);
+    y += Math.max(recepLines.length, clienteLines.length) * lineGap;
+    const fechaLines = doc.splitTextToSize(`Fecha Recepción: ${formData.fechaRecepcion || '-'}`, col1MaxW);
+    const nitLines = doc.splitTextToSize(`NIT / CC: ${formData.nitEmpresa || '-'}`, col2MaxW);
+    doc.text(fechaLines, col1X, y);
+    doc.text(nitLines, col2X, y);
+    y += Math.max(fechaLines.length, nitLines.length) * lineGap;
+    const remisionLines = doc.splitTextToSize(`Nº de Remisión: ${formData.facturar || '-'}`, col1MaxW);
+    doc.text(remisionLines, col1X, y);
+    y += remisionLines.length * lineGap;
     const informeMaxW2 = col2X - col1X - 2;
     const facturarMaxW2 = 190 - col2X;
     const informeLines2 = doc.splitTextToSize(`Informe a Nombre de: ${formData.informeNombre || '-'}`, informeMaxW2);
