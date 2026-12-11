@@ -513,6 +513,17 @@
 		max-width: 85px !important;
 	}
 
+	.entregar-todo-btn {
+		font-size: 9px !important;
+		padding: 3px 5px !important;
+		min-height: 24px !important;
+		white-space: nowrap !important;
+		overflow: hidden !important;
+		text-overflow: ellipsis !important;
+		max-width: 85px !important;
+		margin: 0 auto !important;
+	}
+
 	/* ===== INFORMACIÓN DE LAVADO ===== */
 	.lavado-main-container {
 		grid-template-columns: 1fr !important;
@@ -1117,6 +1128,17 @@
 		overflow: hidden !important;
 		text-overflow: ellipsis !important;
 		max-width: 85px !important;
+	}
+
+	.items-grid .entregar-todo-btn {
+		font-size: 9px !important;
+		padding: 3px 5px !important;
+		min-height: 24px !important;
+		white-space: nowrap !important;
+		overflow: hidden !important;
+		text-overflow: ellipsis !important;
+		max-width: 85px !important;
+		margin: 0 auto !important;
 	}
 
 	/* Filtros: 4 columnas */

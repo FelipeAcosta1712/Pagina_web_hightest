@@ -780,9 +780,37 @@ th[data-col="acciones"],
 
 .item-actions-cell {
   display: flex;
+  flex-direction: column;
   justify-content: center;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.entregar-todo-btn {
+  border: none;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 13px;
+  color: white;
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  box-shadow: 0 10px 20px rgba(22, 163, 74, 0.18);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.entregar-todo-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 24px rgba(22, 163, 74, 0.24);
+  filter: brightness(1.05);
+}
+
+.entregar-todo-btn:active {
+  transform: translateY(0);
+}
+
+.entregar-todo-btn.secondary {
+  background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
 }
 
 .manage-units-btn {

@@ -652,6 +652,11 @@ function updateVisibleItemRowSummary(tableType, rowIndex) {
         brandsEl.innerHTML = renderBrandChips(units);
     }
 
+    const entregarBtn = rowEl.querySelector('.entregar-todo-btn');
+    if (entregarBtn) {
+        entregarBtn.hidden = !(quantitySnapshot.received > 0);
+    }
+
     const rowData = savedRowsData?.[tableType]?.[getUnitRowKey(rowIndex)] || {};
     rowEl.classList.toggle('row-saved', Boolean(rowData.saved));
 }
@@ -991,6 +996,55 @@ function commitUnitEditorChanges() {
     updateVisibleItemRowSummary(tableType, rowIndex);
     updateSavedItemsPreview();
     updateTotals();
+}
+
+function marcarEntregadoRapido(tableType, rowIndex) {
+    if (!tableType || rowIndex === null || rowIndex === undefined) return;
+
+    const index = Number(rowIndex);
+    const rowKey = getUnitRowKey(index);
+
+    if (!savedRowsData[tableType]) {
+        savedRowsData[tableType] = {};
+    }
+
+    const existing = savedRowsData[tableType][rowKey] || {};
+    const snapshot = getRowQuantitySnapshot(tableType, index);
+    const recibida = snapshot.received;
+
+    if (!recibida || recibida <= 0) {
+        showNotification('Registre primero la cantidad recibida del elemento', 'warning');
+        return;
+    }
+
+    savedRowsData[tableType][rowKey] = {
+        ...existing,
+        cantEntregada: recibida,
+        saved: existing.saved ?? true,
+        updatedAt: new Date().toISOString()
+    };
+
+    persistSavedRowsData();
+
+    const inputIds = tableType === 'ensayos_acreditados'
+        ? [`qty_${index}`, `qty_2_${index}`]
+        : [`qty2_${index}`, `qty2_2_${index}`];
+
+    const syncMap = {
+        [inputIds[0]]: recibida,
+        [inputIds[1]]: recibida
+    };
+
+    Object.entries(syncMap).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(parseInt(val || 0, 10) || 0);
+    });
+
+    updateVisibleItemRowSummary(tableType, index);
+    updateSavedItemsPreview();
+    updateTotals();
+
+    showNotification(`Entregada ${recibida} ${recibida === 1 ? 'unidad' : 'unidades'}`, 'success');
 }
 
 function refreshUnitEditorMeta() {
@@ -3307,6 +3361,7 @@ function loadPredefinedItems(searchTerm = '', filterType = 'Todos', page = 1) {
             <div class="brand-chip-list">${renderBrandChips(units)}</div>
             <div class="wash-chip quantity-chip secondary">Lavado <span class="quantity-chip-value">${quantitySnapshot.washed}</span></div>
             <div class="item-actions-cell">
+                <button type="button" class="entregar-todo-btn" data-table-type="ensayos_acreditados" data-index="${originalIndex}" title="Marcar entregada = recibida" ${quantitySnapshot.received > 0 ? '' : 'hidden'}>✓ Entregar</button>
                 <button type="button" class="manage-units-btn" data-table-type="ensayos_acreditados" data-index="${originalIndex}">Gestionar unidades</button>
             </div>
         `;
@@ -3434,6 +3489,7 @@ function loadPredefinedItemsNoAcreditados(searchTerm = '', filterType = 'Todos',
             <div class="brand-chip-list">${renderBrandChips(units)}</div>
             <div class="wash-chip quantity-chip secondary">Lavado <span class="quantity-chip-value">${quantitySnapshot.washed}</span></div>
             <div class="item-actions-cell">
+                <button type="button" class="entregar-todo-btn secondary" data-table-type="ensayos_no_acreditados" data-index="${originalIndex}" title="Marcar entregada = recibida" ${quantitySnapshot.received > 0 ? '' : 'hidden'}>✓ Entregar</button>
                 <button type="button" class="manage-units-btn secondary" data-table-type="ensayos_no_acreditados" data-index="${originalIndex}">Gestionar unidades</button>
             </div>
         `;
@@ -8525,18 +8581,46 @@ function openComposeGeneral() {
 }
 
 // Utilidad: intenta abrir Gmail; si el usuario prefiere Outlook Web, lo abrimos con su esquema
-function openWebMail(to, cc, subject, body) {
-    // Preferencia simple basada en si el usuario está logueado en Gmail (heurística mínima) o fuerza Outlook si detecta dominion corporativo
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&cc=${encodeURIComponent(cc || '')}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const GMAIL_CUENTA_REPORTES = 'reportes.hightest@gmail.com';
 
-    // Crear enlace temporal y hacer clic - más confiable que window.open contra bloqueadores
+function abrirEnlaceTemporal(url, nuevaPestana = false) {
     const a = document.createElement('a');
-    a.href = gmailUrl;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
+    a.href = url;
+    if (nuevaPestana) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+    }
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+}
+
+function openWebMail(to, cc, subject, body) {
+    const gmailWebUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&cc=${encodeURIComponent(cc || '')}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}&authuser=${encodeURIComponent(GMAIL_CUENTA_REPORTES)}`;
+    const esMovil = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+    if (esMovil) {
+        const esAndroid = /Android/i.test(navigator.userAgent || '');
+        const paramsApp = `to=${encodeURIComponent(to)}&cc=${encodeURIComponent(cc || '')}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+        if (esAndroid) {
+            const intentUrl = `intent://co?${paramsApp}#Intent;scheme=googlegmail;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(gmailWebUrl)};end`;
+            abrirEnlaceTemporal(intentUrl);
+        } else {
+            abrirEnlaceTemporal(`googlegmail://co?${paramsApp}`);
+            setTimeout(() => {
+                if (!document.hidden) {
+                    abrirEnlaceTemporal(gmailWebUrl, true);
+                }
+            }, 1500);
+        }
+
+        if (typeof showNotification === 'function') showNotification('Abriendo Gmail...', 'info');
+        return;
+    }
+
+    // Crear enlace temporal y hacer clic - más confiable que window.open contra bloqueadores
+    abrirEnlaceTemporal(gmailWebUrl, true);
     if (typeof showNotification === 'function') showNotification('Abriendo Gmail...', 'info');
 }
 
@@ -12696,6 +12780,20 @@ function initializeSaveSystem() {
             const dataIndex = manageUnitsButton.getAttribute('data-index');
             if (tableType && dataIndex !== null) {
                 openUnitManager(tableType, parseInt(dataIndex, 10));
+            }
+            return;
+        }
+
+        // Botón rápido: entregada = recibida
+        const entregarButton = e.target.closest('.entregar-todo-btn');
+        if (entregarButton) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            const tableType = entregarButton.getAttribute('data-table-type');
+            const dataIndex = entregarButton.getAttribute('data-index');
+            if (tableType && dataIndex !== null) {
+                marcarEntregadoRapido(tableType, parseInt(dataIndex, 10));
             }
             return;
         }

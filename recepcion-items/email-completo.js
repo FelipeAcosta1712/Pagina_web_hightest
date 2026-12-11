@@ -5,6 +5,74 @@
 
 console.log('📧 Email con Información Completa v2.0 - Sin archivos adjuntos');
 
+// ============================================================
+// HISTORIAL DE CORREOS (CC y destinos) EN LOCALSTORAGE
+// ============================================================
+const EMAIL_CC_MAX = 20;
+
+function leerEmailStorage(clave, fallback) {
+    try {
+        const raw = localStorage.getItem(clave);
+        if (!raw) return fallback;
+        const data = JSON.parse(raw);
+        return data ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function escribirEmailStorage(clave, valor) {
+    try {
+        localStorage.setItem(clave, JSON.stringify(valor));
+    } catch (e) {
+        console.warn('No se pudo guardar el historial de correos:', e);
+    }
+}
+
+function normalizarEmailHistorial(correo) {
+    return String(correo || '').trim().toLowerCase();
+}
+
+function agregarEmailALista(clave, correo) {
+    const limpio = normalizarEmailHistorial(correo);
+    if (!limpio) return;
+    const lista = leerEmailStorage(clave, []).filter(v => typeof v === 'string');
+    const filtrada = lista.filter(v => v !== limpio);
+    filtrada.unshift(limpio);
+    escribirEmailStorage(clave, filtrada.slice(0, EMAIL_CC_MAX));
+}
+
+function getCCHistorial() {
+    return leerEmailStorage('email_cc_historial', []);
+}
+
+function agregarCCHistorial(correo) {
+    agregarEmailALista('email_cc_historial', correo);
+}
+
+function getDestinosHistorial() {
+    return leerEmailStorage('email_destinos_historial', []);
+}
+
+function agregarDestinoHistorial(correo) {
+    agregarEmailALista('email_destinos_historial', correo);
+}
+
+function getCCPorCliente(nombreCliente) {
+    const mapa = leerEmailStorage('email_cc_por_cliente', {});
+    if (!nombreCliente) return '';
+    const val = mapa[normalizarEmailHistorial(nombreCliente)];
+    return typeof val === 'string' ? val : '';
+}
+
+function guardarCCPorCliente(nombreCliente, correo) {
+    const limpio = normalizarEmailHistorial(correo);
+    if (!nombreCliente || !limpio) return;
+    const mapa = leerEmailStorage('email_cc_por_cliente', {});
+    mapa[normalizarEmailHistorial(nombreCliente)] = limpio;
+    escribirEmailStorage('email_cc_por_cliente', mapa);
+}
+
 // MODAL PERSONALIZADO REUTILIZABLE
 function showCustomModal({ title, icon, fields, onConfirm, confirmText = 'Aceptar', confirmColor = '#1c37cf' }) {
     const modal = document.createElement('div');
@@ -16,12 +84,18 @@ function showCustomModal({ title, icon, fields, onConfirm, confirmText = 'Acepta
         const val = f.value || '';
         const required = f.required ? '<span style="color:#ef4444;margin-left:2px;">*</span>' : '';
         const sub = f.subtitle ? `<span style="display:block;margin-top:3px;font-size:11px;color:#9ca3af;">${f.subtitle}</span>` : '';
+        const conDatalist = Array.isArray(f.list) && f.list.length > 0;
+        const listAttr = conDatalist ? ` list="modal-datalist-${i}"` : '';
+        const datalistHTML = conDatalist
+            ? `<datalist id="modal-datalist-${i}">${f.list.map(op => `<option value="${String(op).replace(/"/g, '&quot;')}"></option>`).join('')}</datalist>`
+            : '';
         fieldsHTML += `
             <div style="margin-bottom:16px;">
                 <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px;">${f.label}${required}</label>
-                <input type="${f.type || 'text'}" id="modal-field-${i}" value="${val}" placeholder="${f.placeholder || ''}"
+                <input type="${f.type || 'text'}" id="modal-field-${i}" value="${val}" placeholder="${f.placeholder || ''}"${listAttr}
                     style="width:100%;padding:10px 12px;border:1.5px solid #d1d5db;border-radius:8px;font-size:14px;outline:none;transition:border-color .2s;box-sizing:border-box;"
                     onfocus="this.style.borderColor='#1c37cf'" onblur="this.style.borderColor='#d1d5db'">
+                ${datalistHTML}
                 ${sub}
             </div>`;
     });
@@ -171,10 +245,16 @@ function crearBotonEmailCompleto() {
     const mostrarModalEmail = (tipo) => {
         let sugerido = '';
         let sugeridoCC = correoAdicional || '';
+        let nombreCliente = '';
         try {
             const d = typeof collectFormData === 'function' ? collectFormData() : {};
             sugerido = d?.clienteEmail || '';
+            nombreCliente = d?.cliente || '';
         } catch {}
+
+        if (!sugeridoCC) {
+            sugeridoCC = getCCPorCliente(nombreCliente) || (nombreCliente ? '' : (getCCHistorial()[0] || ''));
+        }
 
         const esRecepcion = tipo === 'recepcion';
         const titulo = esRecepcion ? 'Enviar Recepción por Email' : 'Enviar Entrega Total por Email';
@@ -188,8 +268,8 @@ function crearBotonEmailCompleto() {
             confirmText: botonTexto,
             confirmColor: botonColor,
             fields: [
-                { label: 'Correo destino', type: 'email', value: sugerido, placeholder: 'destinatario@ejemplo.com', required: true },
-                { label: 'Correo copia (CC)', type: 'email', value: sugeridoCC, placeholder: 'copia@ejemplo.com (opcional)', subtitle: 'Recibirá una copia del correo enviado' }
+                { label: 'Correo destino', type: 'email', value: sugerido, placeholder: 'destinatario@ejemplo.com', required: true, list: getDestinosHistorial() },
+                { label: 'Correo copia (CC)', type: 'email', value: sugeridoCC, placeholder: 'copia@ejemplo.com (opcional)', subtitle: 'Recibirá una copia del correo enviado', list: getCCHistorial() }
             ],
             onConfirm: (vals) => {
                 const correo = vals[0];
@@ -198,6 +278,11 @@ function crearBotonEmailCompleto() {
                 if (/^\S+@\S+\.\S+$/.test(correo) === false) { if (window.showNotification) showNotification('Correo inválido. Verifique el formato.', 'error'); return; }
                 if (cc && !/^\S+@\S+\.\S+$/.test(cc)) { if (window.showNotification) showNotification('Correo copia inválido. Verifique el formato.', 'error'); return; }
                 correoAdicional = cc || '';
+                agregarDestinoHistorial(correo);
+                if (cc) {
+                    agregarCCHistorial(cc);
+                    guardarCCPorCliente(nombreCliente, cc);
+                }
                 if (esRecepcion && typeof openComposeRecepcion === 'function') {
                     openComposeRecepcion(correo, correoAdicional);
                 } else if (!esRecepcion && typeof openComposeEntregaTotal === 'function') {
